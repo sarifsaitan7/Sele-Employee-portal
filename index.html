@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Employee Portal</title>
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Sele Portal" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans">
+
+  <!-- Login Screen -->
+  <div id="loginScreen" class="max-w-md mx-auto mt-16 p-6 bg-white rounded-2xl shadow-md">
+    <h1 class="text-2xl font-bold text-center text-indigo-700 mb-2">Staff & Admin Portal</h1>
+    <p class="text-sm text-center text-slate-500 mb-6">Apna Emp ID aur Password dalein</p>
+    <input id="loginId" type="text" placeholder="Emp ID (e.g. ADMIN01)" class="w-full p-3 border rounded-xl mb-3" />
+    <input id="loginPass" type="password" placeholder="Password / PIN" class="w-full p-3 border rounded-xl mb-4" />
+    <button onclick="login()" class="w-full bg-indigo-600 text-white py-3 rounded-xl font-semibold hover:bg-indigo-700">Login</button>
+    <p id="loginErr" class="text-red-500 text-sm text-center mt-3"></p>
+  </div>
+
+  <!-- Main App Screen -->
+  <div id="appScreen" class="hidden max-w-4xl mx-auto p-4 pb-20">
+    <div class="flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm mb-4">
+      <div>
+        <h2 id="userName" class="text-lg font-bold text-indigo-700"></h2>
+        <span id="userRole" class="text-xs px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold"></span>
+      </div>
+      <button onclick="logout()" class="text-sm bg-slate-200 px-3 py-1.5 rounded-lg font-medium">Logout</button>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div id="navTabs" class="flex gap-2 overflow-x-auto pb-2 mb-4"></div>
+
+    <!-- Tab Content -->
+    <div id="tabContent" class="space-y-4"></div>
+  </div>
+
+  <script>
+    // YAHAN APNA GOOGLE APPS SCRIPT WEB APP URL PASTE KAREIN
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxjJyFOyJ0_xbQtXJ0186okD5dsghFGFs3tashNxbz06dVF19kv5F2wDrKo76Kh-zga/exec';
+
+    let session = null;
+    let state = { employees: [], attendance: [], leaves: [], holidays: [] };
+    let currentTab = 'dashboard';
+
+    async function api(payload) {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    }
+
+    async function login() {
+      const empId = document.getElementById('loginId').value.trim();
+      const password = document.getElementById('loginPass').value.trim();
+      const err = document.getElementById('loginErr');
+      err.textContent = 'Checking...';
+      const data = await api({ action: 'login', empId, password });
+      if (!data.ok) { err.textContent = data.message; return; }
+      session = { empId, password, user: data.user };
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('appScreen').classList.remove('hidden');
+      document.getElementById('userName').textContent = data.user.Full_Name || data.user.Emp_ID;
+      document.getElementById('userRole').textContent = data.user.Role;
+      await refreshData();
+    }
+
+    function logout() {
+      session = null;
+      document.getElementById('appScreen').classList.add('hidden');
+      document.getElementById('loginScreen').classList.remove('hidden');
+    }
+
+    async function refreshData() {
+      const data = await api({ action: 'getData', empId: session.empId, password: session.password });
+      if (!data.ok) return alert(data.message);
+      state = data;
+      renderNav();
+      renderTab();
+    }
+
+    function renderNav() {
+      const tabs = session.user.Role === 'Admin'
+        ? [['dashboard', 'Dashboard'], ['employees', 'Employees'], ['attendance', 'Attendance'], ['leaves', 'Leaves'], ['holidays', 'Holidays']]
+        : [['dashboard', 'My Profile'], ['attendance', 'Attendance'], ['leaves', 'Leaves'], ['holidays', 'Holidays']];
+
+      document.getElementById('navTabs').innerHTML = tabs.map(([id, label]) => `
+        <button onclick="currentTab='${id}';renderNav();renderTab()"
+          class="px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${currentTab === id ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600'}">
+          ${label}
+        </button>
+      `).join('');
+    }
+
+    function renderTab() {
+      const el = document.getElementById('tabContent');
+      const isAdmin = session.user.Role === 'Admin';
+
+      if (currentTab === 'dashboard') {
+        if (isAdmin) {
+          el.innerHTML = `
+            <div class="grid grid-cols-2 gap-3">
+              <div class="bg-white p-4 rounded-2xl shadow-sm"><div class="text-xs text-slate-500">Total Employees</div><div class="text-2xl font-bold">${state.employees.length}</div></div>
+              <div class="bg-white p-4 rounded-2xl shadow-sm"><div class="text-xs text-slate-500">Pending Leaves</div><div class="text-2xl font-bold text-amber-600">${state.leaves.filter(l => l.Status === 'Pending').length}</div></div>
+            </div>`;
+        } else {
+          const me = state.employees[0] || {};
+          el.innerHTML = `
+            <div class="bg-white p-5 rounded-2xl shadow-sm space-y-2 text-sm">
+              <h3 class="font-bold text-base mb-2">Meri Details</h3>
+              <p><b>ID:</b> ${me.Emp_ID}</p>
+              <p><b>Father Name:</b> ${me.Father_Name || '-'}</p>
+              <p><b>Mobile:</b> ${me.Mobile_No || '-'} | <b>WhatsApp:</b> ${me.WhatsApp_No || '-'}</p>
+              <p><b>Joining Date:</b> ${me.Joining_Date || '-'}</p>
+              <p><b>Expertise:</b> ${me.Expertise || '-'}</p>
+              <p><b>Address:</b> ${me.Address || '-'}</p>
+              <p><b>UPI ID:</b> ${me.UPI_ID || '-'}</p>
+            </div>`;
+        }
+      }
+
+      if (currentTab === 'employees' && isAdmin) {
+        el.innerHTML = `
+          <div class="bg-white p-4 rounded-2xl shadow-sm space-y-2">
+            <h3 class="font-bold mb-2">Naya Employee Add Karein</h3>
+            <div class="grid grid-cols-2 gap-2 text-sm">
+              <input id="e_id" placeholder="Emp ID (e.g. EMP01)" class="border p-2 rounded-lg" />
+              <input id="e_pass" placeholder="Password/PIN" class="border p-2 rounded-lg" />
+              <input id="e_name" placeholder="Full Name" class="border p-2 rounded-lg" />
+              <input id="e_father" placeholder="Father Name" class="border p-2 rounded-lg" />
+              <input id="e_mob" placeholder="Mobile No" class="border p-2 rounded-lg" />
+              <input id="e_wa" placeholder="WhatsApp No" class="border p-2 rounded-lg" />
+              <input id="e_join" type="date" class="border p-2 rounded-lg" />
+              <input id="e_exp" placeholder="Expertise" class="border p-2 rounded-lg" />
+              <input id="e_addr" placeholder="Address" class="border p-2 rounded-lg col-span-2" />
+              <input id="e_upi" placeholder="UPI ID (e.g. name@ybl)" class="border p-2 rounded-lg col-span-2" />
+            </div>
+            <button onclick="addEmp()" class="mt-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold">Save Employee</button>
+          </div>
+          <div class="bg-white p-4 rounded-2xl shadow-sm overflow-x-auto">
+            <h3 class="font-bold mb-2">All Employees</h3>
+            <table class="w-full text-xs text-left">
+              <thead><tr class="border-b"><th class="p-2">ID</th><th class="p-2">Name</th><th class="p-2">Mobile</th><th class="p-2">Expertise</th><th class="p-2">Joining</th><th class="p-2">UPI ID</th></tr></thead>
+              <tbody>${state.employees.map(e => `<tr class="border-b"><td class="p-2">${e.Emp_ID}</td><td class="p-2 font-medium">${e.Full_Name}</td><td class="p-2">${e.Mobile_No}</td><td class="p-2">${e.Expertise}</td><td class="p-2">${e.Joining_Date}</td><td class="p-2">${e.UPI_ID || '-'}</td></tr>`).join('')}</tbody>
+            </table>
+          </div>`;
+      }
+
+      if (currentTab === 'attendance') {
+        el.innerHTML = `
+          ${!isAdmin ? `
+          <div class="bg-white p-4 rounded-2xl shadow-sm flex gap-3">
+            <button onclick="markAtt('in')" class="flex-1 bg-green-600 text-white py-3 rounded-xl font-semibold">Mark Arrival (IN)</button>
+            <button onclick="markAtt('out')" class="flex-1 bg-rose-600 text-white py-3 rounded-xl font-semibold">Mark Leaving (OUT)</button>
+          </div>` : ''}
+          <div class="bg-white p-4 rounded-2xl shadow-sm overflow-x-auto">
+            <h3 class="font-bold mb-2">Attendance Record</h3>
+            <table class="w-full text-xs text-left">
+              <thead><tr class="border-b"><th class="p-2">Date</th>${isAdmin ? '<th class="p-2">Name</th>' : ''}<th class="p-2">Arrival</th><th class="p-2">Leaving</th><th class="p-2">Status</th></tr></thead>
+              <tbody>${state.attendance.slice().reverse().map(a => `<tr class="border-b"><td class="p-2">${a.Date}</td>${isAdmin ? `<td class="p-2">${a.Full_Name}</td>` : ''}<td class="p-2">${a.Arrival_Time}</td><td class="p-2">${a.Leaving_Time}</td><td class="p-2">${a.Status}</td></tr>`).join('')}</tbody>
+            </table>
+          </div>`;
+      }
+
+      if (currentTab === 'leaves') {
+        el.innerHTML = `
+          ${!isAdmin ? `
+          <div class="bg-white p-4 rounded-2xl shadow-sm space-y-2 text-sm">
+            <h3 class="font-bold">Leave Apply Karein</h3>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="l_type" class="border p-2 rounded-lg"><option>CL</option><option>SL</option><option>EL</option></select>
+              <input id="l_reason" placeholder="Reason" class="border p-2 rounded-lg" />
+              <input id="l_from" type="date" class="border p-2 rounded-lg" />
+              <input id="l_to" type="date" class="border p-2 rounded-lg" />
+            </div>
+            <button onclick="applyLv()" class="bg-indigo-600 text-white px-4 py-2 rounded-lg font-semibold">Submit Leave</button>
+          </div>` : ''}
+          <div class="bg-white p-4 rounded-2xl shadow-sm overflow-x-auto">
+            <h3 class="font-bold mb-2">Leaves</h3>
+            <table class="w-full text-xs text-left">
+              <thead><tr class="border-b">${isAdmin ? '<th class="p-2">Name</th>' : ''}<th class="p-2">Type</th><th class="p-2">Dates</th><th class="p-2">Reason</th><th class="p-2">Status</th>${isAdmin ? '<th class="p-2">Action</th>' : ''}</tr></thead>
+              <tbody>${state.leaves.slice().reverse().map(l => `
+                <tr class="border-b">
+                  ${isAdmin ? `<td class="p-2">${l.Full_Name}</td>` : ''}
+                  <td class="p-2">${l.Leave_Type}</td>
+                  <td class="p-2">${l.From_Date} to ${l.To_Date}</td>
+                  <td class="p-2">${l.Reason}</td>
+                  <td class="p-2 font-semibold">${l.Status}</td>
+                  ${isAdmin ? `<td class="p-2 flex gap-1">
+                    <button onclick="lvAction('${l.Leave_ID}','Approved')" class="bg-green-600 text-white px-2 py-1 rounded">✓</button>
+                    <button onclick="lvAction('${l.Leave_ID}','Rejected')" class="bg-red-600 text-white px-2 py-1 rounded">✕</button>
+                  </td>` : ''}
+                </tr>`).join('')}</tbody>
+            </table>
+          </div>`;
+      }
+
+      if (currentTab === 'holidays') {
+        el.innerHTML = `
+          ${isAdmin ? `
+          <div class="bg-white p-4 rounded-2xl shadow-sm space-y-2 text-sm">
+            <h3 class="font-bold">Holiday Add Karein</h3>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="h_date" type="date" class="border p-2 rounded-lg" />
+              <input id="h_name" placeholder="Holiday Name" class="border p-2 rounded-lg" />
+              <input id="h_desc" placeholder="Description" class="border p-2 rounded-lg col-span-2" />
+            </div>
+            <button onclick="addHol()" class="bg-indigo-600 text-white px-4 py-2 rounded-lg font-semibold">Add Holiday</button>
+          </div>` : ''}
+          <div class="bg-white p-4 rounded-2xl shadow-sm space-y-2">
+            <h3 class="font-bold">Holiday List</h3>
+            ${state.holidays.map(h => `<div class="border-b pb-2 text-sm"><b>${h.Holiday_Date}</b> — ${h.Holiday_Name} <span class="text-slate-500 text-xs block">${h.Description || ''}</span></div>`).join('') || '<p class="text-xs text-slate-400">No holidays added yet.</p>'}
+          </div>`;
+      }
+    }
+
+    async function markAtt(type) {
+      const r = await api({ action: 'markAttendance', empId: session.empId, password: session.password, type });
+      alert(r.message); refreshData();
+    }
+    async function applyLv() {
+      const r = await api({
+        action: 'applyLeave', empId: session.empId, password: session.password,
+        leaveType: document.getElementById('l_type').value,
+        fromDate: document.getElementById('l_from').value,
+        toDate: document.getElementById('l_to').value,
+        reason: document.getElementById('l_reason').value
+      });
+      alert(r.message); refreshData();
+    }
+    async function addEmp() {
+      const r = await api({
+        action: 'addEmployee', empId: session.empId, password: session.password,
+        data: {
+          empId: document.getElementById('e_id').value,
+          password: document.getElementById('e_pass').value,
+          fullName: document.getElementById('e_name').value,
+          fatherName: document.getElementById('e_father').value,
+          mobile: document.getElementById('e_mob').value,
+          whatsapp: document.getElementById('e_wa').value,
+          joiningDate: document.getElementById('e_join').value,
+          expertise: document.getElementById('e_exp').value,
+          address: document.getElementById('e_addr').value,
+          upiId: document.getElementById('e_upi').value
+        }
+      });
+      alert(r.message); refreshData();
+    }
+    async function lvAction(leaveId, status) {
+      const r = await api({ action: 'updateLeaveStatus', empId: session.empId, password: session.password, leaveId, status });
+      alert(r.message); refreshData();
+    }
+    async function addHol() {
+      const r = await api({
+        action: 'addHoliday', empId: session.empId, password: session.password,
+        data: {
+          date: document.getElementById('h_date').value,
+          name: document.getElementById('h_name').value,
+          desc: document.getElementById('h_desc').value
+        }
+      });
+      alert(r.message); refreshData();
+    }
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
